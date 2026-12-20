@@ -503,7 +503,7 @@ Section Alu.
          "isClear"      ::= Eq #funct2 $3 ;
          "isWrite"      ::= Or [ Eq #funct2 $1 ; isNotZero (getCs1 inst) ] })).
 
-  (* CSpecialRw cd, scr, cs1. MePcc and Mtcc hold instruction addresses, which are always even:
+  (* CSpecialRw cd, scr, cs1. MePcc, Mtcc, and MePrevPcc hold instruction addresses, which are always even:
      the written address has its LSB cleared and the tag is cleared if that bit was set. *)
   Definition specScr (cs1 : ty FullECapWithTag) (scrIdx : ty (Bit ScrIdxSz)) (inst : ty Inst)
     : LetExpr ty SpecInstOut :=
@@ -512,7 +512,8 @@ Section Alu.
     LETE newTag : Bool <- ScrSanitizer tag addr inst ;
     LetE scrAddr : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <- Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ;
+                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
+                                     Eq #scrAddr $(getScrAddr "MePrevPcc"%string) ] ;
     LetE funct2 : Bit 2 <- ##inst`[13:12] ;
     specOut (specNoResult inst)
       (specOpScrCsr (STRUCT {
