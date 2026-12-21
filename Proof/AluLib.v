@@ -128,6 +128,78 @@ Proof.
   pose proof (Zmod.unsigned_range a); pose proof (Zmod.unsigned_range b); unfold AddrSz, Xlen in *; lia.
 Qed.
 
+(* Appending a 0-bit zero vector on the low side of a 1-bit value is the identity *)
+Lemma spec_app_0_l : forall (x : bits 1),
+  Zmod.app (Zmod.zero : bits 0) x = x.
+Proof.
+  intros x. apply Zmod.unsigned_inj.
+  rewrite bits.unsigned_app, Zmod.unsigned_0, Z.shiftl_0_r, Z.lor_0_l by lia.
+  reflexivity.
+Qed.
+
+(* Concatenating the top AddrSz bits and LSB of an (AddrSz + 1)-bit value recovers it *)
+Lemma spec_concat_msb_lsb : forall (s : bits (AddrSz + 1)),
+  Zmod.app (Zmod.firstn 1 s) (Zmod_lastn AddrSz s) = s.
+Proof.
+  intros s. apply Zmod.unsigned_inj, Z.bits_inj_iff. intros i.
+  unfold Zmod_lastn.
+  rewrite bits.unsigned_app, bits.unsigned_firstn, bits.unsigned_of_Z by (unfold AddrSz, Xlen; lia).
+  unfold AddrSz, Xlen in *.
+  change (32 + 1 - 32)%Z with 1%Z.
+  destruct (Z_lt_ge_dec i 0) as [Hneg|Hnn]; [rewrite !Z.testbit_neg_r by lia; reflexivity|].
+  rewrite Z.lor_spec.
+  destruct (Z_lt_ge_dec i 1) as [Hi0|Hi1].
+  - rewrite Z.mod_pow2_bits_low, Z.shiftl_spec_low by lia. apply Bool.orb_false_r.
+  - rewrite Z.mod_pow2_bits_high, Z.shiftl_spec by lia. cbn [orb].
+    destruct (Z_lt_ge_dec (i - 1) 32) as [Hi32|Hi33].
+    + rewrite Z.mod_pow2_bits_low, Z.shiftr_spec by lia. f_equal. lia.
+    + rewrite Z.mod_pow2_bits_high by lia. symmetry.
+      pose proof (Zmod.unsigned_range s) as Hs.
+      match goal with |- Z.testbit ?x i = false =>
+        rewrite <- (Z.mod_small x (2 ^ 33)) by (change x with (Zmod.unsigned s); lia)
+      end.
+      apply Z.mod_pow2_bits_high; lia.
+Qed.
+
+(* Truncating to 32 bits after clearing bit 0 of a 33-bit value matches clearing bit 0 after truncating *)
+Lemma spec_trunc_clear_lsb : forall (s : bits (AddrSz + 1)),
+  Zmod.firstn AddrSz (Zmod.app (Zmod.zero : bits 1) (Zmod_lastn AddrSz s)) =
+  Zmod.app (Zmod.zero : bits 1) (Zmod_lastn (AddrSz - 1) (Zmod.firstn AddrSz s)).
+Proof.
+  intros s. apply Zmod.unsigned_inj, Z.bits_inj_iff. intros i.
+  unfold Zmod_lastn, AddrSz, Xlen in *.
+  change (32 + 1 - 32)%Z with 1%Z; change (32 - (32 - 1))%Z with 1%Z; change (32 - 1)%Z with 31%Z.
+  match goal with |- Z.testbit _ i = Z.testbit (@Zmod.unsigned _ ?r) i =>
+    change (@Zmod.unsigned (2 ^ 32) r) with (@Zmod.unsigned (2 ^ (1 + 31)) r)
+  end.
+  rewrite bits.unsigned_firstn, !bits.unsigned_app, !bits.unsigned_of_Z, bits.unsigned_firstn by lia.
+  rewrite !Zmod.unsigned_0, !Z.lor_0_l.
+  destruct (Z_lt_ge_dec i 0) as [Hneg|Hnn]; [rewrite !Z.testbit_neg_r by lia; reflexivity|].
+  destruct (Z_lt_ge_dec i 32) as [Hi32|Hi33].
+  - rewrite Z.mod_pow2_bits_low by lia.
+    destruct (Z_lt_ge_dec i 1) as [Hi0|Hi1].
+    + rewrite !Z.shiftl_spec_low by lia. reflexivity.
+    + rewrite !Z.shiftl_spec, !Z.mod_pow2_bits_low, !Z.shiftr_spec, Z.mod_pow2_bits_low by lia. reflexivity.
+  - rewrite Z.mod_pow2_bits_high, Z.shiftl_spec, Z.mod_pow2_bits_high by lia. reflexivity.
+Qed.
+
+(* CjalrUnit's ecap and interruptStatus do not depend on inBounds *)
+Lemma spec_cjalr_ecap : forall b cs1 inst,
+  Fst (Snd (evalLetExpr (@CjalrUnit type b cs1 inst))) =
+  Fst (Snd (evalLetExpr (@CjalrUnit type false cs1 inst))).
+Proof. reflexivity. Qed.
+
+Lemma spec_cjalr_int : forall b cs1 inst,
+  Fst (Snd (Snd (evalLetExpr (@CjalrUnit type b cs1 inst)))) =
+  Fst (Snd (Snd (evalLetExpr (@CjalrUnit type false cs1 inst)))).
+Proof.
+  intros b [t1 [[r1 [p1 [ot1 [ce1 [top1 [base1 []]]]]]] [a1 []]]] inst.
+  unfold CjalrUnit. cbn -[Zmod.eqb].
+  set (z := @Zmod.eqb (Z.pow 2 CapcOTypeSz) ot1 Zmod.zero).
+  change (@Zmod.eqb 8 ot1 (@Zmod.zero 8)) with z.
+  destruct z; cbn; rewrite ?Bool.andb_false_r, ?Bool.andb_false_l; reflexivity.
+Qed.
+
 (* ---------------------------------------------------------------------------
  * Tactics
  * --------------------------------------------------------------------------- *)
@@ -146,7 +218,14 @@ Ltac spec_norm :=
                            ?Bool.orb_true_r, ?Bool.andb_true_l, ?Bool.andb_false_l, ?Bool.orb_true_l,
                            ?spec_or_0_l, ?spec_or_0_r, ?evalOrBinary_getDefault_l,
                            ?evalOrBinary_getDefault_r, ?spec_ato_add, ?spec_ato_sub,
-                           ?spec_sealer_unsealed, ?spec_memexc_unsealed, ?spec_trunc_add_zext).
+                           ?spec_sealer_unsealed, ?spec_memexc_unsealed, ?spec_trunc_add_zext,
+                           ?spec_app_0_l, ?spec_concat_msb_lsb, ?spec_trunc_clear_lsb;
+                   try match goal with
+                       | |- context[Fst (Snd (evalLetExpr (@CjalrUnit type ?b _ _)))] =>
+                           match b with false => fail 1 | _ => rewrite (spec_cjalr_ecap b) end
+                       | |- context[Fst (Snd (Snd (evalLetExpr (@CjalrUnit type ?b _ _))))] =>
+                           match b with false => fail 1 | _ => rewrite (spec_cjalr_int b) end
+                       end).
 
 Ltac spec_split :=
   repeat match goal with

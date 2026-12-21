@@ -240,7 +240,7 @@ Section Alu.
     LETE lt : Bool <- specLessThan isUnsigned a b ;
     LetE cmp : Bool <- ITE #isLt #lt (Eq #a #b) ;
     LetE taken : Bool <- ITE #negate (Not #cmp) #cmp ;
-    LETE dc : CjalrUnitRes <- CjalrUnit cs1 inst ; (* don't care: NewPcc.ecap *)
+    LETE dc : CjalrUnitRes <- CjalrUnit inBounds cs1 inst ; (* don't care: NewPcc.ecap *)
     specOut (specNoResult inst)
       (specOpCf (STRUCT {
          "NewPcc"     ::= specCapResult #inBounds (##dc`"ecap") #target ;
@@ -260,7 +260,7 @@ Section Alu.
     LETE rep : Bool <- specRepresentable pccTag pccBase pccExp target ;
     LetE inBounds : Bool <- And [ #rep ; Not (isSealed pccECap) ] ;
     LetE isCall : Bool <- Eq (getCd inst) $Cra ;
-    LETE dc : CjalrUnitRes <- CjalrUnit cs1 inst ; (* don't care: NewPcc.ecap *)
+    LETE dc : CjalrUnitRes <- CjalrUnit inBounds cs1 inst ; (* don't care: NewPcc.ecap *)
     specOut (specCapResult #pccTag #pccECap (specLinkAddr pcc isComp))
       (specOpCf (STRUCT {
          "NewPcc"     ::= specCapResult #inBounds (##dc`"ecap") #target ;
@@ -273,15 +273,22 @@ Section Alu.
     : LetExpr ty SpecInstOut :=
     LetE pccTag : Bool <- ##pcc`"tag" ;
     LetE pccECap : ECap <- ##pcc`"ecap" ;
-    LetE target : Addr <- Add [ ##cs1`"addr" ; specSimm12 inst ] ;
-    LETE j : CjalrUnitRes <- CjalrUnit cs1 inst ;
+    LetE rawTarget : Addr <- Add [ ##cs1`"addr" ; specSimm12 inst ] ;
+    LetE target : Addr <- {< TruncMsb (AddrSz - 1) 1 #rawTarget, Const ty (Bit 1) Zmod.zero >} ;
+    LetE cs1Tag : Bool <- ##cs1`"tag" ;
+    LetE cs1ECap : ECap <- ##cs1`"ecap" ;
+    LetE cs1Base : Bit (AddrSz + 1) <- ##cs1ECap`"base" ;
+    LetE cs1_cE : Bit ExpSz <- ##cs1ECap`"cE" ;
+    LetE cs1Exp : Bit ExpSz <- get_E_from_cE cs1_cE ;
+    LETE rep : Bool <- specRepresentable cs1Tag cs1Base cs1Exp target ;
+    LetE inBounds : Bool <- And [ #rep ; Not (isSealed cs1ECap) ] ;
+    LETE j : CjalrUnitRes <- CjalrUnit inBounds cs1 inst ;
     LetE cd : Bit RegIdxSz <- getCd inst ;
     LetE isCall : Bool <- Eq #cd $Cra ;
     LetE isReturn : Bool <- And [ isZero #cd ; Eq (getCs1 inst) $Cra ] ;
     specOut (specCapResult (##cs1`"tag") #pccECap (specLinkAddr pcc isComp))
       (specOpCf (STRUCT {
-         "NewPcc"     ::= specCapResult (##j`"tag") (##j`"ecap")
-                            {< TruncMsb (AddrSz - 1) 1 #target, Const ty (Bit 1) Zmod.zero >} ;
+         "NewPcc"     ::= specCapResult (##j`"tag") (##j`"ecap") #target ;
          "capChanged" ::= Or [ Not (Eq (##j`"tag") #pccTag) ; Not (Eq (##j`"ecap") #pccECap) ] ;
          "CfOp"       ::= UNION (CfOpType, "ControlFlowAddrECap" ::=
                                    STRUCT { "interruptStatus" ::= ##j`"interruptStatus" ;
@@ -292,7 +299,8 @@ Section Alu.
   (* MRET: executeNonSequential computes the new pcc from MEPCC *)
   Definition specMret (pcc cs1 : ty FullECapWithTag) (inst : ty Inst) : LetExpr ty SpecInstOut :=
     LetE target : Addr <- Add [ ##cs1`"addr" ; specSimm12 inst ] ; (* don't care *)
-    LETE dc : CjalrUnitRes <- CjalrUnit cs1 inst ;                (* don't care *)
+    LetE dcInBounds : Bool <- Const ty Bool false ;               (* don't care *)
+    LETE dc : CjalrUnitRes <- CjalrUnit dcInBounds cs1 inst ;     (* don't care *)
     specOut (specNoResult inst)
       (specOpCf (STRUCT {
          "NewPcc"     ::= specCapResult (##pcc`"tag") (##dc`"ecap") #target ;

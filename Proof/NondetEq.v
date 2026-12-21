@@ -43,7 +43,8 @@ Local Open Scope string_scope.
 Definition leftoversE (pcc : type FullECapWithTag) (pkg : type AluInInstGroup) : LetExpr type FreeVals :=
   LetE inst : Inst <- ##pkg`"inst" ;
   LetE cs1 : FullECapWithTag <- ##pkg`"cs1" ;
-  LETE dc : CjalrUnitRes <- CjalrUnit cs1 inst ;
+  LetE dcInBounds : Bool <- Const type Bool false ;
+  LETE dc : CjalrUnitRes <- CjalrUnit dcInBounds cs1 inst ;
   LetE tag : Bool <- ##cs1`"tag" ;
   LetE addr : Addr <- ##cs1`"addr" ;
   LETE dcTag : Bool <- ScrSanitizer tag addr inst ;
