@@ -180,7 +180,8 @@ Section Alu.
     LetE tag : Bool <- ##pcc`"tag" ;
     LetE addr : Addr <- Add [ ##pcc`"addr" ; specUimm20_11 inst ] ;
     LETE ok : Bool <- specRepresentable tag base exp addr ;
-    specOut (specCapResult #ok #ecap #addr) specOpNormal.
+    LetE unsealed : Bool <- Not (isSealed ecap) ;
+    specOut (specCapResult (And [ #ok ; #unsealed ]) #ecap #addr) specOpNormal.
 
   (* AUICGP cd, uimm20_11 (cs1 is cgp) and CIncAddr[Imm] cd, cs1, rs2/simm12:
      cs1 with address cs1.addr + offset, untagged if unrepresentable *)
@@ -192,7 +193,8 @@ Section Alu.
     LetE tag : Bool <- ##cs1`"tag" ;
     LetE addr : Addr <- Add [ ##cs1`"addr" ; #offset ] ;
     LETE ok : Bool <- specRepresentable tag base exp addr ;
-    specOut (specCapResult #ok #ecap #addr) specOpNormal.
+    LetE unsealed : Bool <- Not (isSealed ecap) ;
+    specOut (specCapResult (And [ #ok ; #unsealed ]) #ecap #addr) specOpNormal.
 
   Definition specAuiCgp (cs1 : ty FullECapWithTag) (inst : ty Inst) : LetExpr ty SpecInstOut :=
     LetE offset : Addr <- specUimm20_11 inst ;
@@ -212,7 +214,8 @@ Section Alu.
     LetE tag : Bool <- ##cs1`"tag" ;
     LetE addr : Addr <- ##cs2`"addr" ;
     LETE ok : Bool <- specRepresentable tag base exp addr ;
-    specOut (specCapResult #ok #ecap #addr) specOpNormal.
+    LetE unsealed : Bool <- Not (isSealed ecap) ;
+    specOut (specCapResult (And [ #ok ; #unsealed ]) #ecap #addr) specOpNormal.
 
   (* Return address: pcc.addr + instruction size *)
   Definition specLinkAddr (pcc : ty FullECapWithTag) (isComp : ty Bool) : Expr ty Addr :=
@@ -226,7 +229,8 @@ Section Alu.
     LetE pcc_cE : Bit ExpSz <- ##pccECap`"cE" ;
     LetE pccExp : Bit ExpSz <- get_E_from_cE pcc_cE ;
     LetE target : Addr <- Add [ ##pcc`"addr" ; getBImm inst ] ;
-    LETE inBounds : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LETE rep : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LetE inBounds : Bool <- And [ #rep ; Not (isSealed pccECap) ] ;
     LetE funct3 : Bit 3 <- ##inst`[14:12] ;
     LetE isLt : Bool <- FromBit Bool (#funct3`[2:2]) ;
     LetE isUnsigned : Bool <- FromBit Bool (#funct3`[1:1]) ;
@@ -253,7 +257,8 @@ Section Alu.
     LetE pcc_cE : Bit ExpSz <- ##pccECap`"cE" ;
     LetE pccExp : Bit ExpSz <- get_E_from_cE pcc_cE ;
     LetE target : Addr <- Add [ ##pcc`"addr" ; getJImm inst ] ;
-    LETE inBounds : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LETE rep : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LetE inBounds : Bool <- And [ #rep ; Not (isSealed pccECap) ] ;
     LetE isCall : Bool <- Eq (getCd inst) $Cra ;
     LETE dc : CjalrUnitRes <- CjalrUnit cs1 inst ; (* don't care: NewPcc.ecap *)
     specOut (specCapResult #pccTag #pccECap (specLinkAddr pcc isComp))
@@ -305,8 +310,8 @@ Section Alu.
     LetE tag2 : Bool <- ##cs2`"tag" ;
     LetE perms1 : CapPerms <- ##ecap1`"perms" ;
     LetE perms2 : CapPerms <- ##ecap2`"perms" ;
-    LetE topLe : Bool <- specUle (##ecap1`"top") (##ecap2`"top") ;
-    LetE baseGe : Bool <- Uge (##ecap1`"base") (##ecap2`"base") ;
+    LetE topLe : Bool <- specUle (##ecap2`"top") (##ecap1`"top") ;
+    LetE baseGe : Bool <- Uge (##ecap2`"base") (##ecap1`"base") ;
     LETE subset : Bool <- CapSubset topLe baseGe tag1 tag2 perms1 perms2 ;
     specOut (specIntResult (ZeroExtendTo Xlen (ToBit #subset))) specOpNormal.
 
@@ -316,10 +321,12 @@ Section Alu.
     LetE ecap : ECap <- ##cs1`"ecap" ;
     LetE base : Addr <- ##cs1`"addr" ;
     LetE length : Addr <- ITE #isImm (specZimm12 inst) (##cs2`"addr") ;
-    LetE reqTop : Addr <- Add [ #base ; #length ] ;
+    LetE reqTop : Bit (AddrSz + 1) <- Add [ ZeroExtend 1 #base ; ZeroExtend 1 #length ] ;
     LetE inBounds : Bool <-
-      And [ ##cs1`"tag" ; And [ specUle (ZeroExtendTo (AddrSz + 2) #reqTop) (##ecap`"top") ;
-                                Uge (ZeroExtendTo (AddrSz + 1) #base) (##ecap`"base") ] ] ;
+      And [ ##cs1`"tag" ;
+            And [ specUle (ZeroExtend 1 #reqTop) (##ecap`"top") ;
+                  Uge (ZeroExtendTo (AddrSz + 1) #base) (##ecap`"base") ] ;
+            Not (isSealed ecap) ] ;
     LETE bounds : BoundsRes <- Bounds isRoundDown base length ;
     LetE boundsExact : Bool <- ##bounds`"exact" ;
     LETE tag : Bool <- BoundsTag isExact inBounds boundsExact ;
@@ -365,7 +372,8 @@ Section Alu.
     LETE exc : Option ExceptionInfo <- MemException isStore tag ecap cs1Idx inBounds addr memSize ;
     LetE loadOp : LoadOp <- STRUCT { "isUnsigned" ::= FromBit Bool (##inst`[14:14]) ;
                                      "isLM"       ::= ##perms`"LM" ;
-                                     "isLG"       ::= ##perms`"LG" } ;
+                                     "isLG"       ::= ##perms`"LG" ;
+                                     "isMC"       ::= ##perms`"MC" } ;
     LetE payload : MemPayload <- STRUCT { "memSize" ::= #memSize ;
                                           "memOp"   ::= UNION (LoadOrStoreType, "Load" ::= #loadOp) } ;
     specOut (specIntResult #addr)

@@ -58,7 +58,8 @@ Section NondetAlu.
     LetE pcc_cE : Bit ExpSz <- ##pccECap`"cE" ;
     LetE pccExp : Bit ExpSz <- get_E_from_cE pcc_cE ;
     LetE target : Addr <- Add [ ##pcc`"addr" ; getBImm inst ] ;
-    LETE inBounds : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LETE rep : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LetE inBounds : Bool <- And [ #rep ; Not (isSealed pccECap) ] ;
     LetE funct3 : Bit 3 <- ##inst`[14:12] ;
     LetE isLt : Bool <- FromBit Bool (#funct3`[2:2]) ;
     LetE isUnsigned : Bool <- FromBit Bool (#funct3`[1:1]) ;
@@ -84,7 +85,8 @@ Section NondetAlu.
     LetE pcc_cE : Bit ExpSz <- ##pccECap`"cE" ;
     LetE pccExp : Bit ExpSz <- get_E_from_cE pcc_cE ;
     LetE target : Addr <- Add [ ##pcc`"addr" ; getJImm inst ] ;
-    LETE inBounds : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LETE rep : Bool <- specRepresentable pccTag pccBase pccExp target ;
+    LetE inBounds : Bool <- And [ #rep ; Not (isSealed pccECap) ] ;
     LetE isCall : Bool <- Eq (getCd inst) $Cra ;
     specOut (specCapResult #pccTag #pccECap (specLinkAddr pcc isComp))
       (specOpCf (STRUCT {

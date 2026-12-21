@@ -33,7 +33,7 @@
  * shared units that the spec writes out (AdderToOutput), and splits on the remaining boolean
  * inputs. No bit-vector reasoning beyond these identities is needed. *)
 
-From Stdlib Require Import String List ZArith Zmod Bool.
+From Stdlib Require Import String List ZArith Zmod Zmod.Bits Bool Lia.
 From Guru Require Import Primitives Library Syntax Combinators Notations Semantics Theorems HelperLemmas.
 From Cheriot Require Import SpecDefines FunctionalUnits Alu.
 From SpecCheriot Require Import Group Alu.
@@ -87,6 +87,47 @@ Lemma spec_sat_top : forall b t s,
   evalLetExpr (@Saturater type false true false b t s) = evalLetExpr (@Saturater type false true false b t Zmod.zero).
 Proof. reflexivity. Qed.
 
+(* SealerUnsealer already checks cs2 unsealed, so an extra unsealed conjunct in inBounds is redundant *)
+Lemma spec_sealer_unsealed : forall isUnseal inBounds tag ecap cs2,
+  evalLetExpr (@SealerUnsealer type isUnseal
+    (andb inBounds (negb (negb (Zmod.eqb (Fst (Snd (Snd (Fst (Snd cs2))))) Zmod.zero)))) tag ecap cs2) =
+  evalLetExpr (@SealerUnsealer type isUnseal inBounds tag ecap cs2).
+Proof.
+  intros isUnseal inBounds tag ecap [t2 [[r2 [p2 [ot2 [ce2 [top2 [base2 []]]]]]] [a2 []]]].
+  unfold SealerUnsealer. cbn -[Zmod.eqb].
+  set (z := @Zmod.eqb (Z.pow 2 CapcOTypeSz) ot2 Zmod.zero).
+  change (@Zmod.eqb 8 ot2 (@Zmod.zero 8)) with z.
+  destruct z; cbn; rewrite ?Bool.andb_true_r, ?Bool.andb_false_r, ?Bool.andb_false_l; reflexivity.
+Qed.
+
+(* MemException checks isSealed before bounds, so an extra unsealed conjunct in inBounds is redundant *)
+Lemma spec_memexc_unsealed : forall isStore tag ecap cs1Idx inBounds addr memSize,
+  evalLetExpr (@MemException type isStore tag ecap cs1Idx
+    (andb inBounds (negb (negb (Zmod.eqb (Fst (Snd (Snd ecap))) Zmod.zero)))) addr memSize) =
+  evalLetExpr (@MemException type isStore tag ecap cs1Idx inBounds addr memSize).
+Proof.
+  intros isStore tag [r [p [ot [ce [top [base []]]]]]] cs1Idx inBounds addr memSize.
+  unfold MemException. cbn -[Zmod.eqb].
+  set (z := @Zmod.eqb (Z.pow 2 CapcOTypeSz) ot Zmod.zero).
+  change (@Zmod.eqb 8 ot (@Zmod.zero 8)) with z.
+  destruct z; cbn; rewrite ?Bool.andb_true_r, ?Bool.andb_false_r, ?Bool.andb_false_l; reflexivity.
+Qed.
+
+(* Truncating the 33-bit non-wrapping sum of two zero-extended 32-bit addresses equals 32-bit addition *)
+Lemma spec_trunc_add_zext : forall (a b : bits AddrSz),
+  Zmod.firstn AddrSz
+    (Zmod.add (Zmod.add (Zmod.zero : bits (AddrSz + 1)) (Zmod.app a (Zmod.zero : bits 1)))
+              (Zmod.app b (Zmod.zero : bits 1))) =
+  Zmod.add (Zmod.add Zmod.zero a) b.
+Proof.
+  intros a b.
+  apply Zmod.unsigned_inj.
+  rewrite !Zmod.add_0_l, bits.unsigned_firstn, !Zmod.unsigned_add, !bits.unsigned_app by (unfold AddrSz, Xlen; lia).
+  rewrite !Zmod.unsigned_0, !Z.shiftl_0_l, !Z.lor_0_r.
+  rewrite (Z.mod_small (Zmod.unsigned a + Zmod.unsigned b) (2 ^ (AddrSz + 1))); [reflexivity |].
+  pose proof (Zmod.unsigned_range a); pose proof (Zmod.unsigned_range b); unfold AddrSz, Xlen in *; lia.
+Qed.
+
 (* ---------------------------------------------------------------------------
  * Tactics
  * --------------------------------------------------------------------------- *)
@@ -99,11 +140,13 @@ Ltac spec_cbn :=
         Zmod.slu Zmod.sru Zmod.srs Zmod.of_Z].
 
 Ltac spec_norm :=
-  repeat progress (rewrite ?spec_evalOr_bool, ?spec_evalOr_bit, ?spec_def_bool, ?spec_def_bit, ?spec_def_fst, ?spec_def_snd,
+  repeat progress (try change (@evalOrBinary Bool) with orb;
+                   rewrite ?spec_evalOr_bit, ?spec_def_bool, ?spec_def_bit, ?spec_def_fst, ?spec_def_snd,
                            ?Bool.orb_false_l, ?Bool.orb_false_r, ?Bool.andb_false_r, ?Bool.andb_true_r,
                            ?Bool.orb_true_r, ?Bool.andb_true_l, ?Bool.andb_false_l, ?Bool.orb_true_l,
                            ?spec_or_0_l, ?spec_or_0_r, ?evalOrBinary_getDefault_l,
-                           ?evalOrBinary_getDefault_r, ?spec_ato_add, ?spec_ato_sub).
+                           ?evalOrBinary_getDefault_r, ?spec_ato_add, ?spec_ato_sub,
+                           ?spec_sealer_unsealed, ?spec_memexc_unsealed, ?spec_trunc_add_zext).
 
 Ltac spec_split :=
   repeat match goal with
