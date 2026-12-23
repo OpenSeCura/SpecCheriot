@@ -128,8 +128,7 @@ Section NondetAlu.
     LETE newTag : Bool <- ScrSanitizer tag addr inst ;
     LetE scrAddr : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <- Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
-                                     Eq #scrAddr $(getScrAddr "MePrevPcc"%string) ] ;
+                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ;
     LetE funct2 : Bit 2 <- ##inst`[13:12] ;
     specOut (##free`"dst")
       (specOpScrCsr (STRUCT {
