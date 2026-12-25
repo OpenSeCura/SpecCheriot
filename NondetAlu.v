@@ -95,8 +95,8 @@ Section NondetAlu.
          "CfOp"       ::= UNION (CfOpType, "ControlFlowAddrOnly" ::=
                                    UNION (ControlFlowAddrOnlyOpType, "Cjal" ::= #isCall)) })).
 
-  (* MRET: executeNonSequential computes the new pcc from MEPCC *)
-  Definition nondetMret : LetExpr ty SpecInstOut :=
+  (* MRET and MIRET: executeNonSequential computes the new pcc from MEPCC (MRET) or MIPCC (MIRET) *)
+  Definition nondetMret (inst : ty Inst) : LetExpr ty SpecInstOut :=
     specOut (##free`"dst")
       (specOpCf (STRUCT {
          "NewPcc"     ::= (##free`"newPcc") ;
@@ -104,7 +104,7 @@ Section NondetAlu.
          "CfOp"       ::= UNION (CfOpType, "ControlFlowAddrECap" ::=
                                    STRUCT { "interruptStatus" ::= ##free`"intStatus" ;
                                             "op" ::= UNION (ControlFlowAddrECapOpType, "Mret" ::=
-                                                        Const ty (Bit 0) Zmod.zero) }) })).
+                                                        Eq (##inst`[31:20]) $0x102) }) })).
 
   (* CSR access: CSRRW, CSRRS, CSRRC rd, csr, rs1 and CSRRWI, CSRRSI, CSRRCI rd, csr, zimm5 *)
   Definition nondetCsr (cs1 : ty FullECapWithTag) (csrIdx : ty (Bit CsrIdxSz)) (isImm : ty Bool)
@@ -128,7 +128,9 @@ Section NondetAlu.
     LETE newTag : Bool <- ScrSanitizer tag addr inst ;
     LetE scrAddr : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <- Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ;
+                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
+                                     Eq #scrAddr $(getScrAddr "MiPcc"%string) ;
+                                     Eq #scrAddr $(getScrAddr "Mitcc"%string) ] ;
     LetE funct2 : Bit 2 <- ##inst`[13:12] ;
     specOut (##free`"dst")
       (specOpScrCsr (STRUCT {
@@ -197,7 +199,7 @@ Section NondetAlu.
         (##g`"Branch"      , nondetBranch pcc cs1 cs2 inst) ;
         (##g`"Cjal"        , nondetCjal pcc isComp inst) ;
         (##g`"Cjalr"       , specCjalr pcc cs1 isComp inst) ;
-        (##g`"Mret"        , nondetMret) ;
+        (##g`"Mret"        , nondetMret inst) ;
         (##g`"CTestSubset" , specCTestSubset cs1 cs2) ;
         (##g`"CSetBounds"  , specCSetBounds cs1 cs2 isImm isExact isRoundDown inst) ;
         (##g`"Seal"        , specSealUnseal cs1 cs2 false_) ;

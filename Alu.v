@@ -33,7 +33,7 @@
  *     {tag = false; ecap = default; addr = uimm20}.
  *   - [NewPcc.ecap] of Branch, Cjal and Mret: the CJALR unit's capability (cs1 with its otype
  *     cleared). Mret also takes [NewPcc.addr] (cs1.addr + simm12), [NewPcc.tag] (pcc.tag) and
- *     [interruptStatus] from the datapath; executeNonSequential reads MEPCC instead.
+ *     [interruptStatus] from the datapath; executeNonSequential reads MEPCC or MIPCC instead.
  *   - [SpecialValue.tag] and [SpecialValue.ecap] of Csr: the SCR sanitizer output and cs1.ecap;
  *     a CSR write only uses [SpecialValue.addr].
  *
@@ -296,7 +296,7 @@ Section Alu.
                                                         STRUCT { "isCall" ::= #isCall ;
                                                                  "isReturn" ::= #isReturn }) }) })).
 
-  (* MRET: executeNonSequential computes the new pcc from MEPCC *)
+  (* MRET and MIRET: executeNonSequential computes the new pcc from MEPCC (MRET) or MIPCC (MIRET) *)
   Definition specMret (pcc cs1 : ty FullECapWithTag) (inst : ty Inst) : LetExpr ty SpecInstOut :=
     LetE target : Addr <- Add [ ##cs1`"addr" ; specSimm12 inst ] ; (* don't care *)
     LetE dcInBounds : Bool <- Const ty Bool false ;               (* don't care *)
@@ -308,7 +308,7 @@ Section Alu.
          "CfOp"       ::= UNION (CfOpType, "ControlFlowAddrECap" ::=
                                    STRUCT { "interruptStatus" ::= ##dc`"interruptStatus" ;
                                             "op" ::= UNION (ControlFlowAddrECapOpType, "Mret" ::=
-                                                        Const ty (Bit 0) Zmod.zero) }) })).
+                                                        Eq (##inst`[31:20]) $0x102) }) })).
 
   (* CTestSubset rd, cs1, cs2 *)
   Definition specCTestSubset (cs1 cs2 : ty FullECapWithTag) : LetExpr ty SpecInstOut :=
@@ -519,7 +519,7 @@ Section Alu.
          "isClear"      ::= Eq #funct2 $3 ;
          "isWrite"      ::= Or [ Eq #funct2 $1 ; isNotZero (getCs1 inst) ] })).
 
-  (* CSpecialRw cd, scr, cs1. MePcc and Mtcc hold instruction addresses, which are always even:
+  (* CSpecialRw cd, scr, cs1. MePcc, Mtcc, MiPcc and Mitcc hold instruction addresses, which are always even:
      the written address has its LSB cleared and the tag is cleared if that bit was set. *)
   Definition specScr (cs1 : ty FullECapWithTag) (scrIdx : ty (Bit ScrIdxSz)) (inst : ty Inst)
     : LetExpr ty SpecInstOut :=
@@ -528,7 +528,9 @@ Section Alu.
     LETE newTag : Bool <- ScrSanitizer tag addr inst ;
     LetE scrAddr : Bit ScrAddrSz <- getScr inst ;
     LetE isSpecialPcc : Bool <- Or [ Eq #scrAddr $(getScrAddr "MePcc"%string) ;
-                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ] ;
+                                     Eq #scrAddr $(getScrAddr "Mtcc"%string) ;
+                                     Eq #scrAddr $(getScrAddr "MiPcc"%string) ;
+                                     Eq #scrAddr $(getScrAddr "Mitcc"%string) ] ;
     LetE funct2 : Bit 2 <- ##inst`[13:12] ;
     specOut (specNoResult inst)
       (specOpScrCsr (STRUCT {

@@ -72,6 +72,10 @@ leaves in fields that are never read:
 - `NewPcc.ecap` of Branch, Cjal and Mret, and Mret's `NewPcc` address and tag and `interruptStatus`;
 - `SpecialValue.tag` and `SpecialValue.ecap` of Csr.
 
+The Mret class covers both `mret` and `MiRet` (interrupt return, which reuses the `sret` encoding). Its op carries
+`isMiRet`, computed
+from the instruction; that field is read, so it is not a don't-care.
+
 `nondetSpec` takes arbitrary values (`NonDet`) for these fields instead. Every `simpleSpec` run is
 a `nondetSpec` run, so the refinement carries over. The converse (the fields really are never
 read: every `nondetSpec` run ends like the matching `simpleSpec` run) is not proved; the
@@ -99,7 +103,7 @@ cd ../cheriot && ./run_all_tests.sh ../SpecCheriot/NondetSim/sim_obj_dir/VTb
 ```
 
 On the test suite (51 tests), both simulators pass everything, with the same cycle counts as
-cheriot's spec simulator (test-suite: 7218435 cycles; "All tests finished in 6846144 cycles").
+cheriot's spec simulator (test-suite: 7000889 cycles; "All tests finished in 6627469 cycles").
 
 With `-j16` the proofs here take about 45 s wall time (about 275 s CPU); the largest `Qed` is
 about 1.4 s.
